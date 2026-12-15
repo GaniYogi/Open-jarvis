@@ -71,17 +71,23 @@ def _is_control_token_only_args(raw_args: Any) -> bool:
     return saw_token
 
 
-def _default_num_ctx() -> int:
-    """Default context window (tokens). Override with ``JARVIS_NUM_CTX``.
+def _default_num_ctx(configured_num_ctx: int | None = None) -> int:
+    """Default context window (tokens).
 
-    Raised above Ollama's 4k default so an image (which costs many tokens)
-    plus a real conversation fit. 16k is comfortable for small models on a
-    typical consumer GPU.
+    Precedence: ``JARVIS_NUM_CTX`` env var > configured ``engine.ollama.num_ctx``
+    > upstream default (16384).
     """
-    try:
-        return int(os.environ.get("JARVIS_NUM_CTX", "16384"))
-    except ValueError:
-        return 16384
+    raw_env = os.environ.get("JARVIS_NUM_CTX")
+    if raw_env is not None:
+        try:
+            env_val = int(raw_env)
+            if env_val > 0:
+                return env_val
+        except ValueError:
+            pass
+    if configured_num_ctx is not None and configured_num_ctx > 0:
+        return int(configured_num_ctx)
+    return 16384
 
 
 def _ollama_request_options(
@@ -89,6 +95,7 @@ def _ollama_request_options(
     temperature: float,
     max_tokens: int,
     kwargs: Dict[str, Any],
+    default_num_ctx: int | None = None,
 ) -> Dict[str, Any]:
     """Build Ollama ``options`` dict from generate/stream kwargs."""
     options: Dict[str, Any] = {
@@ -98,7 +105,7 @@ def _ollama_request_options(
     if kwargs.get("num_ctx") is not None:
         options["num_ctx"] = int(kwargs["num_ctx"])
     else:
-        options["num_ctx"] = _default_num_ctx()
+        options["num_ctx"] = _default_num_ctx(default_num_ctx)
     if kwargs.get("num_gpu") is not None:
         options["num_gpu"] = int(kwargs["num_gpu"])
     return options
@@ -120,11 +127,15 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         self,
         host: str | None = None,
         *,
+        num_ctx: int | None = None,
         timeout: float = 1800.0,
     ) -> None:
         # Priority: explicit host (from config.toml) > OLLAMA_HOST env var > default
         self._host = normalize_ollama_host(host or "") or ollama_host_from_env(
             self._DEFAULT_HOST
+        )
+        self._num_ctx: int | None = (
+            int(num_ctx) if num_ctx is not None and int(num_ctx) > 0 else None
         )
         # Used by the shared async streaming plumbing (AsyncHTTPEngineMixin) so a
         # wedged token read is bounded by ``timeout`` instead of hanging the
@@ -166,6 +177,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 temperature=temperature,
                 max_tokens=max_tokens,
                 kwargs=kwargs,
+                default_num_ctx=self._num_ctx,
             ),
         }
         # Disable extended thinking by default (Qwen3.5 etc.).
@@ -288,6 +300,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 temperature=temperature,
                 max_tokens=max_tokens,
                 kwargs=kwargs,
+                default_num_ctx=self._num_ctx,
             ),
         }
         # Mirror generate()'s default: disable extended thinking unless the
@@ -387,6 +400,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 temperature=temperature,
                 max_tokens=max_tokens,
                 kwargs=kwargs,
+                default_num_ctx=self._num_ctx,
             ),
         }
         if "think" not in kwargs:

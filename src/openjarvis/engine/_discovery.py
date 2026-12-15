@@ -63,6 +63,15 @@ def _make_engine(key: str, config: JarvisConfig) -> InferenceEngine:
             sampling=cfg.sampling,
         )
 
+    if key == "ollama":
+        cfg = config.engine.ollama
+        init_kwargs: Dict[str, Any] = {}
+        if cfg.host:
+            init_kwargs["host"] = cfg.host
+        if cfg.num_ctx > 0:
+            init_kwargs["num_ctx"] = cfg.num_ctx
+        return cls(**init_kwargs)
+
     host_attr = _HOST_MAP.get(key)
     if host_attr is not None:
         host = getattr(config.engine, host_attr, None)

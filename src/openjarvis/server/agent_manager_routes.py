@@ -308,8 +308,13 @@ def _make_lightweight_system(
         else:
             from openjarvis.engine.ollama import OllamaEngine
 
-            host = cfg.engine.ollama.host if cfg else ""
-            plain_engine = OllamaEngine(host=host) if host else OllamaEngine()
+            ollama_cfg = cfg.engine.ollama if cfg else None
+            ollama_kwargs: Dict[str, Any] = {}
+            if ollama_cfg and ollama_cfg.host:
+                ollama_kwargs["host"] = ollama_cfg.host
+            if ollama_cfg and ollama_cfg.num_ctx > 0:
+                ollama_kwargs["num_ctx"] = ollama_cfg.num_ctx
+            plain_engine = OllamaEngine(**ollama_kwargs)
 
         # Wrap with InstrumentedEngine so agent ticks are recorded
         # in telemetry (FLOPs, energy, cost savings).
